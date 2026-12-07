@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from lucas_cli.catalog.engines import EngineSpec
+from lucas_cli.catalog.installer import _safe_extract_tar, engines_installed
 from lucas_cli.compat.elo import fide_elo
 from lucas_cli.compat.game_codec import (
     RESULT_DRAW,
@@ -212,6 +213,33 @@ class TestCompatAndModels(unittest.TestCase):
         a = render_board_text("", last_move_uci="e2e4", ascii_mode=True).plain
         self.assertIn("♔", u)
         self.assertIn("K", a)
+
+    def test_installer_safe_extract_and_marker_check(self) -> None:
+        import tarfile
+
+        eng_dir = self.tmp / "bin" / "OS" / "linux" / "Engines"
+        self.assertFalse(engines_installed(eng_dir))
+
+        payload_src = self.tmp / "payload"
+        for rel in (
+            "bin/OS/linux/Engines/stockfish/stockfish-linux-x86-64-universal",
+            "bin/OS/linux/Engines/maia/Lc0-0.27.0",
+            "bin/OS/linux/Engines/alouette/alouette64",
+        ):
+            fp = payload_src / rel
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_bytes(b"#!/bin/sh\necho ok\n")
+            fp.chmod(0o755)
+
+        bundle = self.tmp / "engines.tar.gz"
+        with tarfile.open(bundle, "w:gz") as tf:
+            tf.add(payload_src / "bin", arcname="bin")
+
+        dest = self.tmp / "extracted"
+        dest.mkdir()
+        extracted = _safe_extract_tar(bundle, dest)
+        self.assertEqual(extracted, 3)
+        self.assertTrue(engines_installed(dest / "bin" / "OS" / "linux" / "Engines"))
 
 
 if __name__ == "__main__":

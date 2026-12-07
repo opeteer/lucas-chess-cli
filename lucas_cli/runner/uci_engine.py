@@ -14,6 +14,17 @@ from ..compat.game_codec import EngineEvalInfo
 from ..paths import LucasPaths
 
 
+def _detect_cpu_flags_fast() -> set[str]:
+    try:
+        with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if line.lower().startswith("flags"):
+                    return set(line.split(":", 1)[1].strip().split())
+    except OSError:
+        pass
+    return set()
+
+
 @dataclass
 class SearchResult:
     bestmove: str = ""
@@ -145,8 +156,17 @@ class AsyncUCIEngine:
 
     async def start(self, handshake_timeout: float = 10.0) -> None:
         abs_exe = self.paths.resolve_engine_exe(self.path_exe)
+        if abs_exe.name.endswith(("-avx2", "-bmi2")):
+            flags = _detect_cpu_flags_fast()
+            need = "avx2" if abs_exe.name.endswith("-avx2") else "bmi2"
+            if need not in flags:
+                fallback = abs_exe.with_name(abs_exe.name.rsplit("-", 1)[0])
+                if fallback.is_file():
+                    abs_exe = fallback
         if not abs_exe.is_file():
-            raise FileNotFoundError(f"Engine binary not found: {abs_exe}")
+            raise FileNotFoundError(
+                f"Engine binary not found: {abs_exe}. Run './lucas-cli.sh setup-engines' if engines aren't installed yet."
+            )
         if not os.access(abs_exe, os.X_OK):
             try:
                 os.chmod(abs_exe, os.stat(abs_exe).st_mode | stat.S_IXUSR)

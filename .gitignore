@@ -1,7 +1,34 @@
-# Upstream Lucas Chess R6 binaries, assets, and personal user data
-/bin/
-/Resources/
-/UserData/
+# Keep only minimal headless catalog/openings/schedule metadata & league/tournament DBs;
+# ignore GUI binaries (_internal, LucasR), large engine binaries (served via GitHub Release),
+# and local configs/temp logs.
+/bin/*
+!/bin/OS/
+/bin/OS/*
+!/bin/OS/linux/
+/bin/OS/linux/*
+!/bin/OS/linux/OSEngines.py
+!/bin/OS/linux/uci_options_v2.sqlite
+
+/Resources/*
+!/Resources/Openings/
+/Resources/Openings/*
+!/Resources/Openings/openings.lkop
+!/Resources/IntFiles/
+/Resources/IntFiles/*
+!/Resources/IntFiles/RoundRobin.sqlite
+!/Resources/IntFiles/40H-Openings.epd
+
+/UserData/*
+!/UserData/Leagues/
+/UserData/Leagues/*
+!/UserData/Leagues/*.league
+!/UserData/Tournaments/
+/UserData/Tournaments/*
+!/UserData/Tournaments/*.mvm
+!/UserData/Swiss/
+/UserData/Swiss/*
+!/UserData/Swiss/*.swiss
+
 /readmes/
 /readme.md
 /requirements.txt

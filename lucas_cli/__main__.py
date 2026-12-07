@@ -12,11 +12,17 @@ from typing import Any
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
 from rich.prompt import Confirm
 from rich.table import Table
 
 from . import __version__
 from .catalog.engines import EngineCatalog, EngineSpec
+from .catalog.installer import (
+    DEFAULT_ENGINE_RELEASE_URL,
+    engines_installed,
+    install_engines_bundle,
+)
 from .compat.game_codec import format_time_control_label
 from .models.league import DEFAULT_ELO_WEIGHTING, LeagueModel
 from .models.swiss import SwissModel
@@ -78,6 +84,41 @@ def _load_model(paths: LucasPaths, kind: str, name: str) -> Any:
 # ---------------------------------------------------------------------------
 # Command handlers
 # ---------------------------------------------------------------------------
+
+def cmd_setup_engines(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int:
+    if engines_installed(paths.engines_dir) and not args.force:
+        con.print(f"[green]Engine biner sudah terpasang di {paths.engines_dir}[/green]")
+        con.print("[dim]Gunakan --force untuk mengunduh dan mengekstrak ulang.[/dim]")
+        return 0
+
+    sha_url = f"{args.url}.sha256" if not args.no_sha else None
+    con.print(f"[cyan]Mengunduh paket engine Linux x86_64 dari:[/cyan]\n  {args.url}")
+    with Progress(
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        DownloadColumn(),
+        TransferSpeedColumn(),
+        console=con,
+    ) as prog:
+        tid = prog.add_task("Mengunduh paket engine...", total=None)
+
+        def _on_prog(done: int, total: int) -> None:
+            if total > 0:
+                prog.update(tid, total=total, completed=done)
+            else:
+                prog.update(tid, completed=done)
+
+        changed, msg = install_engines_bundle(
+            paths.root,
+            url=args.url,
+            sha256_url=sha_url,
+            force=args.force,
+            progress_cb=_on_prog,
+        )
+    color = "green" if changed else "yellow"
+    con.print(f"[{color}]{msg}[/{color}]")
+    return 0
+
 
 def cmd_engines(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int:
     cat = EngineCatalog(paths)
@@ -348,8 +389,12 @@ def cmd_delete(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int
 
 
 def cmd_start(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int:
-    # Ensure target exists before spawning
+    # Ensure target and engine binaries exist before spawning
     _load_model(paths, args.kind, args.name)
+    if not engines_installed(paths.engines_dir):
+        con.print(f"[red]Engine biner belum terpasang di {paths.engines_dir}[/red]")
+        con.print("Jalankan dulu: [cyan]./lucas-cli.sh setup-engines[/cyan] (atau [cyan]./setup-engines.sh[/cyan])")
+        return 1
 
     if args.daemon:
         pid = spawn_detached_daemon(
@@ -729,6 +774,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ns.add_argument("kind", choices=["league"])
     p_ns.add_argument("name")
 
+    p_se = sub.add_parser("setup-engines", help="Unduh & pasang paket 81 engine UCI + buku pembukaan dari GitHub Release")
+    p_se.add_argument("--force", action="store_true", help="Paksa unduh ulang meski engine sudah ada")
+    p_se.add_argument("--url", default=DEFAULT_ENGINE_RELEASE_URL, help="Override URL tarball paket engine")
+    p_se.add_argument("--no-sha", action="store_true", help="Lewati verifikasi SHA-256")
+
     # hidden internal daemon runner
     p_dm = sub.add_parser("_daemon", help=argparse.SUPPRESS)
     p_dm.add_argument("kind", choices=["tournament", "league", "swiss"])
@@ -791,6 +841,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_export_pgn(args, paths, con)
         if args.command == "next-season":
             return cmd_next_season(args, paths, con)
+        if args.command == "setup-engines":
+            return cmd_setup_engines(args, paths, con)
         if args.command == "_daemon":
             asyncio.run(
                 run_daemon_main(

@@ -262,6 +262,28 @@ class EngineCatalog:
         paths = self.paths
 
         # Provide controlled shim modules so OSEngines.py runs cleanly in pure Python 3.10-3.14
+        # including when Engines binaries haven't been downloaded yet.
+        class _SafeOS:
+            def __getattr__(self, name: str) -> Any:
+                return getattr(os, name)
+
+            @staticmethod
+            def access(path: Any, mode: int) -> bool:
+                if not os.path.exists(path):
+                    return True
+                return os.access(path, mode)
+
+            @staticmethod
+            def chmod(path: Any, mode: int) -> None:
+                if os.path.exists(path):
+                    os.chmod(path, mode)
+
+            @staticmethod
+            def stat(path: Any) -> Any:
+                if not os.path.exists(path):
+                    return types.SimpleNamespace(st_mode=0)
+                return os.stat(path)
+
         class _ShimFasterCode:
             @staticmethod
             def is_bmi2() -> bool:
@@ -302,11 +324,12 @@ class EngineCatalog:
         filtered_lines = []
         for line in source.splitlines():
             stripped = line.strip()
-            if stripped.startswith(("import FasterCode", "from Code.")):
+            if stripped.startswith(("import FasterCode", "import os", "from Code.")):
                 continue
             filtered_lines.append(line)
         exec_ns: dict[str, Any] = {
             "__builtins__": __builtins__,
+            "os": _SafeOS(),
             "FasterCode": _ShimFasterCode,
             "ENG_INTERNAL": ENG_INTERNAL,
             "Engines": _ShimEnginesMod,

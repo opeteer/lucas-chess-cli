@@ -4,4 +4,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PYTHONPATH="${SCRIPT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 
-exec python3 -m lucas_cli "$@"
+if [[ -x "${SCRIPT_DIR}/.venv/bin/python" ]]; then
+    PYTHON_BIN="${SCRIPT_DIR}/.venv/bin/python"
+else
+    PYTHON_BIN="python3"
+fi
+
+exec "${PYTHON_BIN}" -m lucas_cli "$@"
