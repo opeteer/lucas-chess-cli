@@ -1,0 +1,218 @@
+"""Standalone unit tests for lucas-chess-cli (no external Lucas Chess binaries required)."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from lucas_cli.catalog.engines import EngineSpec
+from lucas_cli.compat.elo import fide_elo
+from lucas_cli.compat.game_codec import (
+    RESULT_DRAW,
+    RESULT_WIN_BLACK,
+    RESULT_WIN_WHITE,
+    TERMINATION_MATE,
+    EngineEvalInfo,
+    GameRecord,
+    MoveRecord,
+)
+from lucas_cli.compat.huella import huella, valid_filename
+from lucas_cli.compat.pickle_compat import OpcionUCI, dumps_lucas, loads_lucas
+from lucas_cli.compat.sql_store import DictSQL, ListSQL, integrity_check
+from lucas_cli.models.league import (
+    DEFAULT_ELO_WEIGHTING,
+    LeagueModel,
+    compute_weighted_match_points,
+)
+from lucas_cli.models.swiss import SwissModel
+from lucas_cli.models.tournament import TournamentModel, circle_round_robin_pairs
+from lucas_cli.paths import LucasPaths
+from lucas_cli.runner.clock import GameClock
+from lucas_cli.ui.board_render import render_board_text
+
+
+def _dummy_specs(n: int) -> list[EngineSpec]:
+    specs: list[EngineSpec] = []
+    for i in range(n):
+        specs.append(
+            EngineSpec(
+                key=f"bot_{i+1}",
+                version="1.0",
+                _name=f"Bot {i+1}",
+                elo=3000 - i * 80,
+                path_exe=f"OS/linux/Engines/bot_{i+1}/bot",
+            )
+        )
+    return specs
+
+
+class TestCompatAndModels(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="lucas_cli_unit_"))
+        self.paths = LucasPaths(root_dir=self.tmp, userdata_dir=self.tmp / "UserData")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_huella_and_valid_filename(self) -> None:
+        h1 = huella()
+        h2 = huella()
+        self.assertEqual(len(h1), 22)
+        self.assertNotEqual(h1, h2)
+        self.assertEqual(valid_filename("Tour: 1/2?"), "Tour_ 1_2_")
+
+    def test_fide_elo_symmetry(self) -> None:
+        gain = fide_elo(2000, 2000, 1)
+        loss = fide_elo(2000, 2000, -1)
+        self.assertGreater(gain, 0)
+        self.assertEqual(gain, -loss)
+        self.assertEqual(fide_elo(2000, 2000, 0), 0)
+
+    def test_pickle_opcion_uci_roundtrip(self) -> None:
+        op = OpcionUCI.parse_uci_line("option name Hash type spin default 16 min 1 max 4096")
+        self.assertIsNotNone(op)
+        blob = dumps_lucas(op)
+        restored = loads_lucas(blob)
+        self.assertEqual(restored.name, "Hash")
+        self.assertEqual(restored.default, 16)
+        self.assertEqual(restored.maximo, 4096)
+
+    def test_sql_store_and_game_codec(self) -> None:
+        db_file = self.tmp / "test.sqlite"
+        with DictSQL(db_file, "cfg", readonly=False) as d:
+            d.set("k", {"a": [1, 2, 3]})
+        with DictSQL(db_file, "cfg", readonly=True) as d:
+            self.assertEqual(d.get("k"), {"a": [1, 2, 3]})
+        with ListSQL(db_file, "lst", readonly=False) as lst:
+            lst.append({"m": 1})
+        self.assertEqual(integrity_check(db_file), "ok")
+
+        ev = EngineEvalInfo(engine_name="Bot 1", is_white=True, score_cp=35, depth=12)
+        rec = GameRecord(
+            moves=[
+                MoveRecord("e2e4", time_ms=100, clock_ms=59900, eval_info=ev),
+                MoveRecord("e7e5", time_ms=120, clock_ms=59880),
+            ],
+            result=RESULT_WIN_WHITE,
+            termination=TERMINATION_MATE,
+        )
+        rec.build_standard_tags("UnitEvent", "Bot 1", "Bot 2", 2500, 2400, "60")
+        raw = rec.to_lucas_bytes()
+        decoded = GameRecord.from_lucas_bytes(raw)
+        self.assertEqual(decoded.result, RESULT_WIN_WHITE)
+        self.assertEqual([m.uci for m in decoded.moves], ["e2e4", "e7e5"])
+        self.assertIn("1. e4", decoded.to_pgn())
+
+        # Also test black win result preserved
+        g_black = GameRecord(
+            moves=[MoveRecord("e2e4", 10, 59990), MoveRecord("e7e5", 10, 59990)],
+            result=RESULT_WIN_BLACK,
+            termination=TERMINATION_MATE,
+        )
+        g_black.build_standard_tags("UnitEvent", "Bot 1", "Bot 2", 2500, 2400, "60")
+        self.assertEqual(GameRecord.from_lucas_bytes(g_black.to_lucas_bytes()).result, RESULT_WIN_BLACK)
+
+    def test_tournament_create_record_and_remove_engine(self) -> None:
+        specs = _dummy_specs(4)
+        self.assertEqual(len(circle_round_robin_pairs(["a", "b", "c", "d"], rounds=1)), 12)
+        m = TournamentModel.create(self.paths, "Cup1", specs, minutes=1.0, rounds=1)
+        self.assertEqual(m.counts(), (4, 12, 0))
+
+        tasks = m.pending_tasks()
+        g = GameRecord(
+            moves=[MoveRecord("e2e4", 50, 59950), MoveRecord("e7e5", 50, 59950)],
+            result=RESULT_WIN_WHITE,
+            termination=TERMINATION_MATE,
+        )
+        g.build_standard_tags("Cup1", tasks[0].white_name, tasks[0].black_name, 3000, 2900, "60")
+        self.assertTrue(m.record_game_done(tasks[0].match_id, g))
+        self.assertEqual(m.counts(), (4, 11, 1))
+
+        removed = m.remove_engines_by_name_or_key([tasks[0].white_name])
+        self.assertEqual(len(removed), 1)
+        ne, nq, nf = m.counts()
+        self.assertEqual(ne, 3)
+        self.assertEqual(nf, 0)
+        self.assertEqual(nq, 6)
+
+    def test_league_weighted_points_and_custom_migration(self) -> None:
+        self.assertEqual(
+            compute_weighted_match_points(2900, 3300, 1, 3, 1, 0, DEFAULT_ELO_WEIGHTING),
+            4.5,
+        )
+        self.assertEqual(
+            compute_weighted_match_points(3300, 2900, 1, 3, 1, 0, DEFAULT_ELO_WEIGHTING),
+            2.25,
+        )
+        self.assertEqual(
+            compute_weighted_match_points(2900, 3300, -1, 3, 1, 0, DEFAULT_ELO_WEIGHTING),
+            0.1,
+        )
+
+        specs = _dummy_specs(12)
+        lg = LeagueModel.create(
+            self.paths,
+            "TestLeague",
+            specs,
+            divisions=3,
+            division_names=["Premier League", "First League", "Second League"],
+            division_sizes=[3, 4],
+            migrations=[1, 2],
+            minutes=1.0,
+            elo_weighting=dict(DEFAULT_ELO_WEIGHTING),
+            continuous_seasons=True,
+            init_season=True,
+        )
+        panels = lg.standings(0)
+        self.assertEqual([len(p) for p in panels], [3, 4, 5])
+        msg = lg.create_next_season()
+        self.assertIn("Season 2", msg)
+        panels2 = lg.standings(1)
+        self.assertEqual([len(p) for p in panels2], [3, 4, 5])
+
+    def test_swiss_pairings_no_rematch_in_4_player_event(self) -> None:
+        specs = _dummy_specs(4)
+        sw = SwissModel.create(self.paths, "Swiss1", specs, rounds=2, minutes=1.0)
+        for rnd in range(2):
+            tasks = sw.pending_tasks()
+            self.assertEqual(len(tasks), 2)
+            for t in tasks:
+                g = GameRecord(
+                    moves=[MoveRecord("d2d4", 20, 59980)],
+                    result=RESULT_DRAW,
+                    termination=TERMINATION_MATE,
+                )
+                g.build_standard_tags("Swiss1", t.white_name, t.black_name, t.white_elo, t.black_elo, "60")
+                sw.record_game_done(t.match_id, g)
+            if rnd == 0:
+                adv, _ = sw.advance_if_ready()
+                self.assertTrue(adv)
+        self.assertEqual(sw.progress(), (2, 4, 4))
+
+    def test_clock_true_pause_freezes_time(self) -> None:
+        clk = GameClock(minutes=1.0, increment_sec=0.0)
+        clk.start_turn(True)
+        time.sleep(0.06)
+        clk.pause()
+        w1, b1 = clk.snapshot()
+        time.sleep(0.12)
+        w2, b2 = clk.snapshot()
+        self.assertAlmostEqual(w1, w2, delta=0.5)
+        self.assertAlmostEqual(b1, b2, delta=0.5)
+        clk.resume()
+        time.sleep(0.05)
+        elapsed, _, _ = clk.stop_turn(True, apply_increment=False)
+        self.assertLess(elapsed, 170.0)
+
+    def test_board_render_unicode_and_ascii(self) -> None:
+        u = render_board_text("", last_move_uci="e2e4", ascii_mode=False).plain
+        a = render_board_text("", last_move_uci="e2e4", ascii_mode=True).plain
+        self.assertIn("♔", u)
+        self.assertIn("K", a)
+
+
+if __name__ == "__main__":
+    unittest.main()

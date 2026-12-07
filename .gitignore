@@ -1,0 +1,32 @@
+# Upstream Lucas Chess R6 binaries, assets, and personal user data
+/bin/
+/Resources/
+/UserData/
+/readmes/
+/readme.md
+/requirements.txt
+/LucasR.sh
+/setup_linux.sh
+/version.txt
+/dic_files.txt
+/lc.folder
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+/build/
+/dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Runtime / output files
+*.log
+*.pgn
+*.work
+*.sock
+*.pid
+.DS_Store
