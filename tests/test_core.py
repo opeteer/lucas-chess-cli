@@ -224,16 +224,16 @@ class TestCompatAndModels(unittest.TestCase):
         self.assertEqual(choose_board_layout(68, 36)[:2], (7, 3))
         self.assertEqual(choose_board_layout(103, 47), (9, 4, False))
         self.assertEqual(choose_board_layout(130, 44), (9, 4, True))
-        # Large board renders expected height (8 * cell_h + 1 file row) and big half-block sprites
+        # Large board renders expected height (8 * cell_h + 1 file row) and 2x2 quadrant HD sprites
         for (cw, ch), sprites in PIECE_SPRITES.items():
             self.assertEqual(set(sprites.keys()), {"P", "R", "N", "B", "Q", "K"})
             for rows in sprites.values():
                 self.assertEqual(len(rows), ch * 2)
                 for row in rows:
-                    self.assertEqual(len(row), cw)
+                    self.assertEqual(len(row), cw * 2)
         big = render_board_text("", cell_w=9, cell_h=4).plain.splitlines()
         self.assertEqual(len(big), 33)
-        self.assertIn("▀", "\n".join(big))
+        self.assertTrue(any(ch in "\n".join(big) for ch in ("▀", "▄", "▙", "▟", "▛", "▜")))
         panel = render_worker_panel(
             {
                 "worker_id": 1,

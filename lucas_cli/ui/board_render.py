@@ -57,249 +57,258 @@ BOARD_SCALES: list[tuple[int, int]] = [
 # Smooth vertical sub-block glyphs (bottom-filled 1/8 .. 8/8)
 EVAL_BLOCKS_UP = (" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")
 
-# Multi-resolution Staunton chess piece pixel sprites rendered with Unicode half-blocks (▀ ▄ █).
-# Each character cell holds 2 vertical pixels -> every pixel is visually ~1:1 square.
-# '#' = main piece fill, 'o' = detail/base accent, '.' = board square background.
+# All 16 2x2 Unicode quadrant glyphs indexed by bitmask:
+# bit 0 (1)=top-left, bit 1 (2)=top-right, bit 2 (4)=bottom-left, bit 3 (8)=bottom-right
+QUADRANT_GLYPHS: tuple[str, ...] = (
+    " ", "▘", "▝", "▀",
+    "▖", "▌", "▞", "▛",
+    "▗", "▚", "▐", "▜",
+    "▄", "▙", "▟", "█",
+)
+
+# High-definition Staunton chess piece sprites rendered with 2x2 Unicode quadrant blocks.
+# Each terminal cell encodes 2 horizontal x 2 vertical sub-pixels -> (2*cell_w) x (2*cell_h).
+# '#' = main piece fill, 'o' = carved interior detail / base trim, '.' = board square background.
 PIECE_SPRITES: dict[tuple[int, int], dict[str, tuple[str, ...]]] = {
-    (5, 2): {  # 5 cols x 4 sub-pixels
+    (5, 2): {  # 10 x 4 sub-pixels (aligned on 2-col boundaries for crisp base)
         "P": (
-            "..#..",
-            ".###.",
-            "..#..",
-            ".ooo.",
+            "....##....",
+            "...####...",
+            "..######..",
+            "..oooooo..",
         ),
         "R": (
-            "#.#.#",
-            ".###.",
-            ".###.",
-            "ooooo",
+            ".##.##.##.",
+            "..######..",
+            "..######..",
+            "..oooooo..",
         ),
         "N": (
-            ".##..",
-            "##o#.",
-            ".###.",
-            "ooooo",
+            "...####...",
+            ".###o####.",
+            "..#######.",
+            "..oooooo..",
         ),
         "B": (
-            "..#..",
-            ".#o#.",
-            ".###.",
-            "ooooo",
+            "....##....",
+            "...##o#...",
+            "..######..",
+            "..oooooo..",
         ),
         "Q": (
-            "#.#.#",
-            "#####",
-            ".###.",
-            "ooooo",
+            ".#.#..#.#.",
+            ".########.",
+            "..######..",
+            "..oooooo..",
         ),
         "K": (
-            "..#..",
-            "#####",
-            ".###.",
-            "ooooo",
+            "....##....",
+            "..######..",
+            "..######..",
+            "..oooooo..",
         ),
     },
-    (7, 3): {  # 7 cols x 6 sub-pixels
+    (7, 3): {  # 14 x 6 sub-pixels (2-col aligned bases & crisp interior details)
         "P": (
-            ".......",
-            "..###..",
-            "..###..",
-            "..###..",
-            ".#####.",
-            ".ooooo.",
+            "..............",
+            ".....####.....",
+            "....######....",
+            ".....####.....",
+            "....######....",
+            "....oooooo....",
         ),
         "R": (
-            ".#.#.#.",
-            ".#####.",
-            "..###..",
-            "..###..",
-            ".#####.",
-            ".ooooo.",
+            "..##..##..##..",
+            "..##########..",
+            "...########...",
+            "....######....",
+            "..##########..",
+            "..oooooooooo..",
         ),
         "N": (
-            "..###..",
-            ".###o#.",
-            "####.#.",
-            "..####.",
-            ".#####.",
-            ".ooooo.",
+            ".....##.##....",
+            "...########...",
+            ".####oo#####..",
+            "..###..#####..",
+            "..##########..",
+            "..oooooooooo..",
         ),
         "B": (
-            "...#...",
-            "..#o#..",
-            "..###..",
-            "...#...",
-            ".#####.",
-            ".ooooo.",
+            "......##......",
+            "....######....",
+            "...####oo##...",
+            ".....####.....",
+            "..##########..",
+            "..oooooooooo..",
         ),
         "Q": (
-            "#..#..#",
-            "#######",
-            ".##o##.",
-            "..###..",
-            ".#####.",
-            ".ooooo.",
+            ".#..#.##.#..#.",
+            "..##########..",
+            "....#oo##o#...",
+            "....######....",
+            "..##########..",
+            "..oooooooooo..",
         ),
         "K": (
-            "...#...",
-            "..###..",
-            ".#####.",
-            "..#o#..",
-            ".#####.",
-            ".ooooo.",
+            "......##......",
+            "....######....",
+            "..##########..",
+            "...##oooo##...",
+            "..##########..",
+            "..oooooooooo..",
         ),
     },
-    (9, 4): {  # 9 cols x 8 sub-pixels
+    (9, 4): {  # 18 x 8 sub-pixels (HD Staunton — 2-col aligned bases, crisp eye/slash/cross)
         "P": (
-            ".........",
-            "...###...",
-            "..#####..",
-            "...###...",
-            "...###...",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "..................",
+            ".......####.......",
+            "......######......",
+            ".......####.......",
+            "......######......",
+            ".....########.....",
+            "....##########....",
+            "....oooooooooo....",
         ),
         "R": (
-            ".........",
-            ".#..#..#.",
-            ".#######.",
-            "..#####..",
-            "..#####..",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "....##..##..##....",
+            "....##########....",
+            ".....o######o.....",
+            ".....########.....",
+            ".....########.....",
+            "....##########....",
+            "..##############..",
+            "..oooooooooooooo..",
         ),
         "N": (
-            "...##....",
-            "..#####..",
-            ".####o##.",
-            ".####..#.",
-            "...####..",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "......##.##.......",
+            "....##########....",
+            "..####oo#######...",
+            ".#######.#######..",
+            "..###....#######..",
+            "......#########...",
+            "..##############..",
+            "..oooooooooooooo..",
         ),
         "B": (
-            "....#....",
-            "...###...",
-            "..##o##..",
-            "..#####..",
-            "...###...",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "........##........",
+            "......######......",
+            ".....#####oo#.....",
+            ".....####oo##.....",
+            "......######......",
+            ".....########.....",
+            "..##############..",
+            "..oooooooooooooo..",
         ),
         "Q": (
-            ".#..#..#.",
-            ".#.###.#.",
-            ".#######.",
-            "..##o##..",
-            "..#####..",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "..#...#.##.#...#..",
+            "..##.###..###.##..",
+            "...############...",
+            "....##oo##oo##....",
+            "......######......",
+            "....##########....",
+            "..##############..",
+            "..oooooooooooooo..",
         ),
         "K": (
-            "....#....",
-            "...###...",
-            "....#....",
-            ".#######.",
-            "..##o##..",
-            "..#####..",
-            ".#######.",
-            ".ooooooo.",
+            "........##........",
+            "......######......",
+            "........##........",
+            "...############...",
+            "....##oo##oo##....",
+            ".....########.....",
+            "..##############..",
+            "..oooooooooooooo..",
         ),
     },
-    (11, 5): {  # 11 cols x 10 sub-pixels
+    (11, 5): {  # 22 x 10 sub-pixels (Ultra-HD Staunton — 2-col aligned bases)
         "P": (
-            "...........",
-            "....###....",
-            "...#####...",
-            "...#####...",
-            "....###....",
-            "...#####...",
-            "...#####...",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            "......................",
+            "......................",
+            "........######........",
+            ".......########.......",
+            "........######........",
+            ".......########.......",
+            "......##########......",
+            ".....############.....",
+            "....##############....",
+            "....oooooooooooooo....",
         ),
         "R": (
-            "...........",
-            ".##..#..##.",
-            ".#########.",
-            "..#######..",
-            "...#####...",
-            "...#####...",
-            "...#####...",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            "....###...##...###....",
+            "....##############....",
+            ".....oo########oo.....",
+            "......##########......",
+            "......##########......",
+            "......##########......",
+            ".....############.....",
+            "....##############....",
+            "..##################..",
+            "..oooooooooooooooooo..",
         ),
         "N": (
-            "....##.....",
-            "...#####...",
-            "..#####o##.",
-            ".######.##.",
-            ".####..###.",
-            "....#####..",
-            "...######..",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            ".......###..##........",
+            ".....###########......",
+            "...#####oo########....",
+            "..#######oo########...",
+            ".#########..#######...",
+            "..####.....########...",
+            ".......###########....",
+            ".....#############....",
+            "..##################..",
+            "..oooooooooooooooooo..",
         ),
         "B": (
-            ".....#.....",
-            "....###....",
-            "...##o##...",
-            "..###o###..",
-            "..#######..",
-            "...#####...",
-            "....###....",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            "..........##..........",
+            "........######........",
+            "......#######oo#......",
+            "......######oo##......",
+            "......#####oo###......",
+            ".......########.......",
+            "......##########......",
+            ".....############.....",
+            "..##################..",
+            "..oooooooooooooooooo..",
         ),
         "Q": (
-            ".#...#...#.",
-            ".##.###.##.",
-            ".#########.",
-            "..#######..",
-            "..##o#o##..",
-            "...#####...",
-            "...#####...",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            "..#...#...##...#...#..",
+            "..##..###.##.###..##..",
+            "...################...",
+            "....##############....",
+            ".....##oo####oo##.....",
+            ".......########.......",
+            ".....############.....",
+            "....##############....",
+            "..##################..",
+            "..oooooooooooooooooo..",
         ),
         "K": (
-            ".....#.....",
-            "....###....",
-            ".....#.....",
-            "..#######..",
-            ".#########.",
-            "..##ooo##..",
-            "...#####...",
-            "..#######..",
-            ".#########.",
-            ".ooooooooo.",
+            "..........##..........",
+            ".......########.......",
+            "..........##..........",
+            "....##############....",
+            "...################...",
+            "....###oo####oo###....",
+            "......##########......",
+            ".....############.....",
+            "..##################..",
+            "..oooooooooooooooooo..",
         ),
     },
 }
 
-# Rich colors chosen for high contrast in modern SSH terminals
-BG_LIGHT = "#e8d0aa"
-BG_DARK = "#b58863"
-BG_HL_LIGHT = "#f5f682"
-BG_HL_DARK = "#b9ca43"
+# Rich colors tuned for crisp contrast against both White and Black HD pieces
+BG_LIGHT = "#dfbf93"
+BG_DARK = "#9e6d47"
+BG_HL_LIGHT = "#d9d45b"
+BG_HL_DARK = "#a9b836"
 FG_WHITE = "bold #ffffff"
 FG_BLACK = "bold #141414"
 
-# Pixel-art piece colors (fill + detail/base accent)
+# Pixel-art piece colors (fill + carved interior detail / base shadow)
 SPRITE_WHITE_FILL = "#ffffff"
-SPRITE_WHITE_ACCENT = "#4a4a4a"
-SPRITE_BLACK_FILL = "#161616"
-SPRITE_BLACK_ACCENT = "#707070"
+SPRITE_WHITE_ACCENT = "#525b66"
+SPRITE_BLACK_FILL = "#121417"
+SPRITE_BLACK_ACCENT = "#6c7684"
 
 STATUS_STYLES: dict[str, str] = {
     "PLAYING": "bold green",
@@ -617,46 +626,69 @@ def _append_sprite_row(
     is_white: bool,
     ascii_mode: bool,
 ) -> None:
-    """Render one terminal text row (2 vertical sub-pixels) of a chess piece sprite."""
+    """Render one terminal text row (2x2 quadrant sub-pixels per cell) of a chess piece sprite."""
     top_row = sprite[sub_r * 2]
     bot_row = sprite[sub_r * 2 + 1]
     fill = SPRITE_WHITE_FILL if is_white else SPRITE_BLACK_FILL
     accent = SPRITE_WHITE_ACCENT if is_white else SPRITE_BLACK_ACCENT
+    n_cols = len(top_row) // 2
 
     if ascii_mode:
         fg_fill = FG_WHITE if is_white else FG_BLACK
         ch_fill = "#" if is_white else "@"
         ch_acc = "=" if is_white else "+"
-        for tc, bc in zip(top_row, bot_row):
-            if tc == "#" or bc == "#":
+        for c in range(n_cols):
+            quad = (top_row[2 * c], top_row[2 * c + 1], bot_row[2 * c], bot_row[2 * c + 1])
+            n_hash = quad.count("#")
+            n_acc = quad.count("o")
+            if n_hash >= 2 or (n_hash >= 1 and n_acc == 0):
                 out.append(ch_fill, style=f"{fg_fill} on {bg}")
-            elif tc == "o" or bc == "o":
+            elif n_acc >= 1:
                 out.append(ch_acc, style=f"{fg_fill} on {bg}")
             else:
                 out.append(" ", style=f"on {bg}")
         return
 
-    def _px_color(ch: str) -> str:
-        if ch == "#":
-            return fill
-        if ch == "o":
-            return accent
-        return bg
+    for c in range(n_cols):
+        tl = top_row[2 * c]
+        tr = top_row[2 * c + 1]
+        bl = bot_row[2 * c]
+        br = bot_row[2 * c + 1]
+        quad = (tl, tr, bl, br)
 
-    for tc, bc in zip(top_row, bot_row):
-        c_top = _px_color(tc)
-        c_bot = _px_color(bc)
-        if c_top == c_bot:
-            if c_top == bg:
-                out.append(" ", style=f"on {bg}")
+        has_bg = "." in quad
+        has_fill = "#" in quad
+        has_acc = "o" in quad
+
+        if not has_fill and not has_acc:
+            out.append(" ", style=f"on {bg}")
+            continue
+
+        if not has_bg:
+            # Fully inside piece: 2-tone carved detail (fill vs accent)
+            if not has_acc:
+                out.append("█", style=f"{fill} on {bg}")
+            elif not has_fill:
+                out.append("█", style=f"{accent} on {bg}")
             else:
-                out.append("█", style=f"{c_top} on {bg}")
-        elif c_top == bg:
-            out.append("▄", style=f"{c_bot} on {bg}")
-        elif c_bot == bg:
-            out.append("▀", style=f"{c_top} on {bg}")
-        else:
-            out.append("▀", style=f"{c_top} on {c_bot}")
+                mask = (
+                    (1 if tl == "#" else 0)
+                    | (2 if tr == "#" else 0)
+                    | (4 if bl == "#" else 0)
+                    | (8 if br == "#" else 0)
+                )
+                out.append(QUADRANT_GLYPHS[mask], style=f"{fill} on {accent}")
+            continue
+
+        # Boundary cell against square background: razor-sharp 2x2 quadrant silhouette
+        fg_col = accent if (has_acc and not has_fill) else fill
+        mask = (
+            (1 if tl != "." else 0)
+            | (2 if tr != "." else 0)
+            | (4 if bl != "." else 0)
+            | (8 if br != "." else 0)
+        )
+        out.append(QUADRANT_GLYPHS[mask], style=f"{fg_col} on {bg}")
 
 
 def render_board_text(
