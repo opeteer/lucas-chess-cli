@@ -168,8 +168,25 @@ def cmd_info(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int:
     if args.kind == "tournament":
         ne, nq, nf = model.counts()
         cfg = model.get_config()
+        ms = model.match_status()
         tbl.add_row("Jumlah Engine", str(ne))
+        if ms is not None:
+            l, t = ms["leader"], ms["trailer"]
+            fmt = "FIDE World Chess Championship (14 Klasik + Tiebreak Rapid/Blitz)" if ms["match_format"] == "wcc" else "Match Play"
+            tbl.add_row("Format Match", fmt)
+            tbl.add_row("Babak Saat Ini", ms["stage_label"])
+            tbl.add_row("Target Menang", f"{ms['target_score']:.1f} poin")
+            status_str = (
+                f"[bold yellow]★ JUARA: {ms['winner']}[/bold yellow] ({l['score']:.1f} – {t['score']:.1f})"
+                if ms["decided"]
+                else f"{l['name']} {l['score']:.1f} – {t['score']:.1f} {t['name']}"
+            )
+            tbl.add_row("Skor Match", status_str)
         tbl.add_row("Partai Selesai / Total", f"{nf} / {nf + nq} (antrean: {nq})")
+        pending_sample = model.pending_tasks()
+        if pending_sample:
+            tc_lbl = format_time_control_label(pending_sample[0].minutes, pending_sample[0].seconds_per_move)
+            tbl.add_row("Kontrol Waktu", f"{tc_lbl} ({pending_sample[0].minutes:g} menit + {pending_sample[0].seconds_per_move:g} detik/langkah)")
         tbl.add_row("Resign / Draw", f"resign={cfg['resign']} cp, draw ply>={cfg['drawminply']} ±{cfg['drawrange']} cp")
         tbl.add_row("Norman / FEN", f"norman={cfg['norman']}, fen={cfg['fen'] or '-'}")
         tbl.add_row("Book", f"{cfg['book'] or '-'} (depth={cfg['bookdepth']})")
@@ -226,26 +243,56 @@ def cmd_create(args: argparse.Namespace, paths: LucasPaths, con: Console) -> int
     mins, inc = parse_time_control(args.time)
 
     if args.create_kind == "tournament":
+        rounds = args.rounds
+        target_score = float(args.target_score or 0.0)
+        match_format = ""
+        resign = args.resign
+        draw_min_ply = args.draw_min_ply
+        draw_range = args.draw_range
+
+        if args.wcc:
+            if len(specs) != 2:
+                raise ValueError("Format World Chess Championship (--wcc) memerlukan tepat 2 engine")
+            match_format = "wcc"
+            if target_score <= 0:
+                target_score = 7.5
+            if rounds == 1:
+                rounds = 7  # 7 x 2 = 14 classical games
+            if args.time == "3+0":
+                mins, inc = 120.0, 30.0
+            if resign == 350:
+                resign = 500
+            if draw_min_ply == 80:
+                draw_min_ply = 120
+            if draw_range == 10:
+                draw_range = 5
+
         m = TournamentModel.create(
             paths=paths,
             name=args.name,
             engines=specs,
             minutes=mins,
             seconds_per_move=inc,
-            rounds=args.rounds,
-            resign=args.resign,
-            draw_min_ply=args.draw_min_ply,
-            draw_range=args.draw_range,
+            rounds=rounds,
+            resign=resign,
+            draw_min_ply=draw_min_ply,
+            draw_range=draw_range,
             norman=args.norman,
             fen=args.fen or "",
             book=args.book or "",
             book_depth=args.book_depth,
             overwrite=args.overwrite,
+            target_score=target_score,
+            match_format=match_format,
         )
         ne, nq, _ = m.counts()
         con.print(f"[green]Turnamen '{m.name}' berhasil dibuat![/green]")
         con.print(f"  File   : {m.path}")
-        con.print(f"  Peserta: {ne} engine | Antrean: {nq} partai | Waktu: {format_time_control_label(mins, inc)}")
+        extra_wcc = f" | Target Menang: {target_score:.1f} poin" if target_score > 0 else ""
+        con.print(
+            f"  Peserta: {ne} engine | Antrean: {nq} partai | "
+            f"Waktu: {mins:g}+{inc:g} ({format_time_control_label(mins, inc)}){extra_wcc}"
+        )
         return 0
 
     if args.create_kind == "league":
@@ -498,6 +545,21 @@ def cmd_standings(args: argparse.Namespace, paths: LucasPaths, con: Console) -> 
     model = _load_model(paths, args.kind, args.name)
     if args.kind == "tournament":
         ne, nq, nf = model.counts()
+        ms = model.match_status()
+        if ms is not None:
+            l, t = ms["leader"], ms["trailer"]
+            banner = (
+                f"[bold yellow]★ WORLD CHESS CHAMPION: {ms['winner']}[/bold yellow]\n"
+                if ms["decided"]
+                else f"[bold cyan]{ms['stage_label']}[/bold cyan] • Target Menang: [bold green]{ms['target_score']:.1f} poin[/bold green]\n"
+            )
+            banner += (
+                f"[bold bright_white]{l['name']}[/bold bright_white]  "
+                f"[bold green]{l['score']:.1f}[/bold green]  —  "
+                f"[bold green]{t['score']:.1f}[/bold green]  "
+                f"[bold bright_white]{t['name']}[/bold bright_white]"
+            )
+            con.print(Panel(banner, title=f"[bold yellow]{model.name}[/bold yellow]", border_style="yellow", box=box.ROUNDED))
         title = f"Klasemen Turnamen '{model.name}' ({nf}/{nf + nq} selesai, {ne} engine)"
         con.print(build_tournament_standings_table(model.standings(), title=title, top=args.top))
         if args.crosstable:
@@ -666,6 +728,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ct = cr_sub.add_parser("tournament", help="Buat Turnamen Round-Robin (.mvm)")
     _add_common_create(p_ct, "3+0")
     p_ct.add_argument("--rounds", type=int, default=1, help="Jumlah putaran double round-robin (default: 1)")
+    p_ct.add_argument("--target-score", type=float, default=0.0, help="Target poin menang untuk match 2-pemain (mis. 7.5)")
+    p_ct.add_argument("--wcc", action="store_true", help="Format resmi FIDE World Chess Championship (14 klasik 120+30, target 7.5, tiebreak Rapid/Blitz)")
     p_ct.add_argument("--norman", action="store_true", help="Gunakan pembukaan acak Norman (40H-Openings.epd)")
     p_ct.add_argument("--fen", help="FEN posisi awal tetap")
 

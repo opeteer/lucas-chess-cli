@@ -133,6 +133,8 @@ class TournamentModel:
         move_evaluator: str = "stockfish",
         adjudicator_time: float = 5.0,
         overwrite: bool = False,
+        target_score: float = 0.0,
+        match_format: str = "",
     ) -> "TournamentModel":
         clean_name = valid_filename(name)
         if not clean_name:
@@ -158,6 +160,13 @@ class TournamentModel:
             dbc.set("adjudicator_active", bool(adjudicator_active), commit=False)
             dbc.set("move_evaluator", str(move_evaluator or "stockfish"), commit=False)
             dbc.set("adjudicator_time", float(adjudicator_time), commit=False)
+            if target_score and target_score > 0:
+                dbc.set("target_score", float(target_score), commit=False)
+            if match_format:
+                dbc.set("match_format", str(match_format), commit=False)
+                dbc.set("tiebreak_stage", 0, commit=False)
+                dbc.set("tiebreak_rapid", (15.0, 10.0), commit=False)
+                dbc.set("tiebreak_blitz", (3.0, 2.0), commit=False)
             dbc.set("last_change", datetime.datetime.now(), commit=False)
             dbc.commit()
 
@@ -381,21 +390,125 @@ class TournamentModel:
             nf = len(dbf)
         return ne, nq, nf
 
+    def match_status(self) -> dict[str, Any] | None:
+        """Return match-play status for 2-player target-score / WCC matches."""
+        cfg = self.get_config()
+        target = float(cfg.get("target_score") or 0.0)
+        if target <= 0:
+            return None
+        rows = self.standings()
+        if len(rows) != 2:
+            return None
+        stage = int(cfg.get("tiebreak_stage") or 0)
+        if stage == 0:
+            stage_label = "Classical"
+        elif stage == 1:
+            stage_label = "Tiebreak Rapid (15+10)"
+        else:
+            stage_label = f"Tiebreak Blitz #{stage - 1} (3+2)"
+        leader, trailer = rows[0], rows[1]
+        decided = leader["score"] >= target - 1e-9
+        return {
+            "target_score": target,
+            "match_format": str(cfg.get("match_format") or "match"),
+            "stage": stage,
+            "stage_label": stage_label,
+            "decided": decided,
+            "winner": leader["name"] if decided else None,
+            "leader": leader,
+            "trailer": trailer,
+        }
+
+    def advance_if_ready(self) -> tuple[bool, str]:
+        """Handle WCC match clinch cleanup or automatic FIDE Rapid/Blitz tiebreak scheduling."""
+        ms = self.match_status()
+        if ms is None:
+            return False, ""
+        if ms["decided"]:
+            with ListSQL(self.path, "games_queued", readonly=False) as dbq:
+                if len(dbq) > 0:
+                    dbq.delete_all(commit=True)
+            l, t = ms["leader"], ms["trailer"]
+            return False, f"CHAMPION: {l['name']} menang {l['score']:.1f} - {t['score']:.1f} (target {ms['target_score']:.1f})"
+
+        _, nq, _ = self.counts()
+        if nq > 0:
+            return False, "Match still has queued games"
+
+        if ms["match_format"] != "wcc":
+            return False, "Match finished"
+
+        # Tied after all scheduled games -> schedule official FIDE tiebreak!
+        cfg = self.get_config()
+        stage = int(cfg.get("tiebreak_stage") or 0)
+        eng_dic = self.engines_dict()
+        huellas = list(eng_dic.keys())
+        if len(huellas) != 2:
+            return False, "Invalid participant count for tiebreak"
+
+        cur_score = float(ms["leader"]["score"])
+        if stage == 0:
+            # 4 Rapid games (15+10), first to +2.5 wins
+            r_min, r_inc = cfg.get("tiebreak_rapid") or (15.0, 10.0)
+            pairs = circle_round_robin_pairs(huellas, rounds=2)  # 4 games alternating colors
+            new_stage = 1
+            new_target = cur_score + 2.5
+            label = f"Skor imbang {cur_score:.1f}-{cur_score:.1f}! Memulai FIDE Rapid Tiebreak (4 game, {int(r_min)}+{int(r_inc)}, target {new_target:.1f})"
+        else:
+            # 2 Blitz games (3+2) mini-match, first to +1.5 wins
+            r_min, r_inc = cfg.get("tiebreak_blitz") or (3.0, 2.0)
+            pairs = circle_round_robin_pairs(huellas, rounds=1)  # 2 games alternating colors
+            new_stage = stage + 1
+            new_target = cur_score + 1.5
+            label = f"Masih imbang {cur_score:.1f}-{cur_score:.1f}! Memulai FIDE Blitz Tiebreak #{stage} (2 game, {int(r_min)}+{int(r_inc)}, target {new_target:.1f})"
+
+        with ListSQL(self.path, "games_queued", readonly=False) as dbq:
+            for hw, hb in pairs:
+                dbq.append(
+                    {
+                        "id_game": huella(),
+                        "hwhite": hw,
+                        "hblack": hb,
+                        "game_save": None,
+                        "minutos": float(r_min),
+                        "seconds_per_move": float(r_inc),
+                        "result": None,
+                        "date": None,
+                        "termination": None,
+                        "elo_white": 0,
+                        "elo_black": 0,
+                        "worker": None,
+                    },
+                    commit=False,
+                )
+            dbq.commit()
+
+        self.set_config(tiebreak_stage=new_stage, target_score=new_target)
+        return True, label
+
     def pending_tasks(self) -> list[MatchTask]:
+        ms = self.match_status()
+        if ms is not None and ms["decided"]:
+            return []
         cfg = self.get_config()
         eng_dic = self.engines_dict()
         book_val = cfg.get("book") or ""
         if book_val in ("", "-", "*"):
             book_val = None
+        _, nq, nf = self.counts()
+        total_games = nf + nq
         tasks: list[MatchTask] = []
         with ListSQL(self.path, "games_queued", readonly=True) as dbq:
-            for _, gd in dbq.get_all():
+            for offset, (_, gd) in enumerate(dbq.get_all(), 1):
                 hw = gd.get("hwhite")
                 hb = gd.get("hblack")
                 ew = eng_dic.get(hw)
                 eb = eng_dic.get(hb)
                 if not ew or not eb:
                     continue
+                round_lbl = ""
+                if ms is not None:
+                    round_lbl = f"Game {nf + offset}/{total_games} ({ms['stage_label']})"
                 tasks.append(
                     MatchTask(
                         kind="tournament",
@@ -422,6 +535,7 @@ class TournamentModel:
                         adjudicator_active=bool(cfg.get("adjudicator_active", False)),
                         move_evaluator=str(cfg.get("move_evaluator") or "stockfish"),
                         adjudicator_time=float(cfg.get("adjudicator_time", 5.0) or 5.0),
+                        round_label=round_lbl,
                     )
                 )
         return tasks
@@ -475,6 +589,12 @@ class TournamentModel:
             dbe.commit()
 
         self.set_config()
+        # If this is a target-score / WCC match and someone clinched the title, drop remaining dead-rubber queue
+        ms = self.match_status()
+        if ms is not None and ms["decided"]:
+            with ListSQL(self.path, "games_queued", readonly=False) as dbq:
+                if len(dbq) > 0:
+                    dbq.delete_all(commit=True)
         return True
 
     def standings(self) -> list[dict[str, Any]]:

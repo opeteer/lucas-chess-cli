@@ -277,6 +277,57 @@ class TestCompatAndModels(unittest.TestCase):
         self.assertEqual(extracted, 3)
         self.assertTrue(engines_installed(dest / "bin" / "OS" / "linux" / "Engines"))
 
+    def test_wcc_match_clinch_and_fide_tiebreaks(self) -> None:
+        specs = _dummy_specs(2)
+        # 1. Clinch early at 7.5 points clears remaining dead-rubber queue
+        wcc1 = TournamentModel.create(
+            self.paths, "WCC_Clinch", specs, minutes=120.0, seconds_per_move=30.0,
+            rounds=7, target_score=7.5, match_format="wcc",
+        )
+        self.assertEqual(wcc1.counts(), (2, 14, 0))
+        for _ in range(8):
+            tasks = wcc1.pending_tasks()
+            if not tasks:
+                break
+            t = tasks[0]
+            res = RESULT_WIN_WHITE if t.white_name == "Bot 1" else RESULT_WIN_BLACK
+            g = GameRecord(moves=[MoveRecord("e2e4", 10, 1000)], result=res, termination=TERMINATION_MATE)
+            g.build_standard_tags("WCC_Clinch", t.white_name, t.black_name, 3000, 2900, "7200+30")
+            wcc1.record_game_done(t.match_id, g)
+        ms = wcc1.match_status()
+        assert ms is not None
+        self.assertTrue(ms["decided"])
+        self.assertEqual(ms["winner"], "Bot 1")
+        self.assertEqual(wcc1.counts()[1], 0)  # remaining 6 dead-rubber games cleared
+
+        # 2. Tied 7.0 - 7.0 after 14 classical -> 4 Rapid (15+10) -> still tied -> 2 Blitz (3+2)
+        wcc2 = TournamentModel.create(
+            self.paths, "WCC_Tiebreak", specs, minutes=120.0, seconds_per_move=30.0,
+            rounds=7, target_score=7.5, match_format="wcc",
+        )
+        for _ in range(14):
+            t = wcc2.pending_tasks()[0]
+            g = GameRecord(moves=[MoveRecord("d2d4", 10, 1000)], result=RESULT_DRAW, termination=TERMINATION_MATE)
+            g.build_standard_tags("WCC_Tiebreak", t.white_name, t.black_name, 3000, 2900, "7200+30")
+            wcc2.record_game_done(t.match_id, g)
+        adv, info = wcc2.advance_if_ready()
+        self.assertTrue(adv)
+        self.assertIn("Rapid", info)
+        rapid_tasks = wcc2.pending_tasks()
+        self.assertEqual(len(rapid_tasks), 4)
+        self.assertEqual((rapid_tasks[0].minutes, rapid_tasks[0].seconds_per_move), (15.0, 10.0))
+        for _ in range(4):
+            t = wcc2.pending_tasks()[0]
+            g = GameRecord(moves=[MoveRecord("c2c4", 10, 1000)], result=RESULT_DRAW, termination=TERMINATION_MATE)
+            g.build_standard_tags("WCC_Tiebreak", t.white_name, t.black_name, 3000, 2900, "900+10")
+            wcc2.record_game_done(t.match_id, g)
+        adv2, info2 = wcc2.advance_if_ready()
+        self.assertTrue(adv2)
+        self.assertIn("Blitz", info2)
+        blitz_tasks = wcc2.pending_tasks()
+        self.assertEqual(len(blitz_tasks), 2)
+        self.assertEqual((blitz_tasks[0].minutes, blitz_tasks[0].seconds_per_move), (3.0, 2.0))
+
 
 if __name__ == "__main__":
     unittest.main()

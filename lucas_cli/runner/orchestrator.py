@@ -83,17 +83,22 @@ class TournamentOrchestrator:
                 if t.match_id not in self._in_flight:
                     self._in_flight.add(t.match_id)
                     return t
-            # If no pending tasks left AND no in-flight games, try advancing League/Swiss round
-            if not self._in_flight and self.kind in ("league", "swiss"):
+            # If no pending tasks left AND no in-flight games, try advancing round/tiebreak
+            if not self._in_flight:
                 if self.kind == "league":
                     continuous = self.auto_new_season or bool(
                         self.model.get_config().get("CONTINUOUS_SEASONS", False)
                     )
                     advanced, info = self.model.advance_if_ready(auto_new_season=continuous)
-                else:
+                elif self.kind == "swiss":
                     advanced, info = self.model.advance_if_ready()
-                if advanced:
+                elif self.kind == "tournament":
+                    advanced, info = self.model.advance_if_ready()
+                else:
+                    advanced, info = False, ""
+                if info:
                     self._log(info)
+                if advanced:
                     pending = self.model.pending_tasks()
                     for t in pending:
                         if t.match_id not in self._in_flight:
@@ -123,9 +128,12 @@ class TournamentOrchestrator:
             task = await self._claim_next_task()
             if task is None:
                 # Could be waiting for other workers in current League/Swiss round to finish
-                if self._in_flight and self.kind in ("league", "swiss"):
+                if self._in_flight and (
+                    self.kind in ("league", "swiss")
+                    or (self.kind == "tournament" and self.model.match_status() is not None)
+                ):
                     state.status = "IDLE"
-                    state.note = "Waiting for current round to finish"
+                    state.note = "Waiting for current round/game to finish"
                     await asyncio.sleep(0.3)
                     continue
                 state.status = "IDLE"
