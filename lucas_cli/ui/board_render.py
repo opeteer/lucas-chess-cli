@@ -57,6 +57,236 @@ BOARD_SCALES: list[tuple[int, int]] = [
 # Smooth vertical sub-block glyphs (bottom-filled 1/8 .. 8/8)
 EVAL_BLOCKS_UP = (" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")
 
+# Multi-resolution Staunton chess piece pixel sprites rendered with Unicode half-blocks (▀ ▄ █).
+# Each character cell holds 2 vertical pixels -> every pixel is visually ~1:1 square.
+# '#' = main piece fill, 'o' = detail/base accent, '.' = board square background.
+PIECE_SPRITES: dict[tuple[int, int], dict[str, tuple[str, ...]]] = {
+    (5, 2): {  # 5 cols x 4 sub-pixels
+        "P": (
+            "..#..",
+            ".###.",
+            "..#..",
+            ".ooo.",
+        ),
+        "R": (
+            "#.#.#",
+            ".###.",
+            ".###.",
+            "ooooo",
+        ),
+        "N": (
+            ".##..",
+            "##o#.",
+            ".###.",
+            "ooooo",
+        ),
+        "B": (
+            "..#..",
+            ".#o#.",
+            ".###.",
+            "ooooo",
+        ),
+        "Q": (
+            "#.#.#",
+            "#####",
+            ".###.",
+            "ooooo",
+        ),
+        "K": (
+            "..#..",
+            "#####",
+            ".###.",
+            "ooooo",
+        ),
+    },
+    (7, 3): {  # 7 cols x 6 sub-pixels
+        "P": (
+            ".......",
+            "..###..",
+            "..###..",
+            "..###..",
+            ".#####.",
+            ".ooooo.",
+        ),
+        "R": (
+            ".#.#.#.",
+            ".#####.",
+            "..###..",
+            "..###..",
+            ".#####.",
+            ".ooooo.",
+        ),
+        "N": (
+            "..###..",
+            ".###o#.",
+            "####.#.",
+            "..####.",
+            ".#####.",
+            ".ooooo.",
+        ),
+        "B": (
+            "...#...",
+            "..#o#..",
+            "..###..",
+            "...#...",
+            ".#####.",
+            ".ooooo.",
+        ),
+        "Q": (
+            "#..#..#",
+            "#######",
+            ".##o##.",
+            "..###..",
+            ".#####.",
+            ".ooooo.",
+        ),
+        "K": (
+            "...#...",
+            "..###..",
+            ".#####.",
+            "..#o#..",
+            ".#####.",
+            ".ooooo.",
+        ),
+    },
+    (9, 4): {  # 9 cols x 8 sub-pixels
+        "P": (
+            ".........",
+            "...###...",
+            "..#####..",
+            "...###...",
+            "...###...",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+        "R": (
+            ".........",
+            ".#..#..#.",
+            ".#######.",
+            "..#####..",
+            "..#####..",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+        "N": (
+            "...##....",
+            "..#####..",
+            ".####o##.",
+            ".####..#.",
+            "...####..",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+        "B": (
+            "....#....",
+            "...###...",
+            "..##o##..",
+            "..#####..",
+            "...###...",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+        "Q": (
+            ".#..#..#.",
+            ".#.###.#.",
+            ".#######.",
+            "..##o##..",
+            "..#####..",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+        "K": (
+            "....#....",
+            "...###...",
+            "....#....",
+            ".#######.",
+            "..##o##..",
+            "..#####..",
+            ".#######.",
+            ".ooooooo.",
+        ),
+    },
+    (11, 5): {  # 11 cols x 10 sub-pixels
+        "P": (
+            "...........",
+            "....###....",
+            "...#####...",
+            "...#####...",
+            "....###....",
+            "...#####...",
+            "...#####...",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+        "R": (
+            "...........",
+            ".##..#..##.",
+            ".#########.",
+            "..#######..",
+            "...#####...",
+            "...#####...",
+            "...#####...",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+        "N": (
+            "....##.....",
+            "...#####...",
+            "..#####o##.",
+            ".######.##.",
+            ".####..###.",
+            "....#####..",
+            "...######..",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+        "B": (
+            ".....#.....",
+            "....###....",
+            "...##o##...",
+            "..###o###..",
+            "..#######..",
+            "...#####...",
+            "....###....",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+        "Q": (
+            ".#...#...#.",
+            ".##.###.##.",
+            ".#########.",
+            "..#######..",
+            "..##o#o##..",
+            "...#####...",
+            "...#####...",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+        "K": (
+            ".....#.....",
+            "....###....",
+            ".....#.....",
+            "..#######..",
+            ".#########.",
+            "..##ooo##..",
+            "...#####...",
+            "..#######..",
+            ".#########.",
+            ".ooooooooo.",
+        ),
+    },
+}
+
 # Rich colors chosen for high contrast in modern SSH terminals
 BG_LIGHT = "#e8d0aa"
 BG_DARK = "#b58863"
@@ -64,6 +294,12 @@ BG_HL_LIGHT = "#f5f682"
 BG_HL_DARK = "#b9ca43"
 FG_WHITE = "bold #ffffff"
 FG_BLACK = "bold #141414"
+
+# Pixel-art piece colors (fill + detail/base accent)
+SPRITE_WHITE_FILL = "#ffffff"
+SPRITE_WHITE_ACCENT = "#4a4a4a"
+SPRITE_BLACK_FILL = "#161616"
+SPRITE_BLACK_ACCENT = "#707070"
 
 STATUS_STYLES: dict[str, str] = {
     "PLAYING": "bold green",
@@ -373,6 +609,56 @@ def _eval_bar_segment(
         return EVAL_BLOCKS_UP[step] * 2, "color(238) on bright_white"
 
 
+def _append_sprite_row(
+    out: Text,
+    sprite: tuple[str, ...],
+    sub_r: int,
+    bg: str,
+    is_white: bool,
+    ascii_mode: bool,
+) -> None:
+    """Render one terminal text row (2 vertical sub-pixels) of a chess piece sprite."""
+    top_row = sprite[sub_r * 2]
+    bot_row = sprite[sub_r * 2 + 1]
+    fill = SPRITE_WHITE_FILL if is_white else SPRITE_BLACK_FILL
+    accent = SPRITE_WHITE_ACCENT if is_white else SPRITE_BLACK_ACCENT
+
+    if ascii_mode:
+        fg_fill = FG_WHITE if is_white else FG_BLACK
+        ch_fill = "#" if is_white else "@"
+        ch_acc = "=" if is_white else "+"
+        for tc, bc in zip(top_row, bot_row):
+            if tc == "#" or bc == "#":
+                out.append(ch_fill, style=f"{fg_fill} on {bg}")
+            elif tc == "o" or bc == "o":
+                out.append(ch_acc, style=f"{fg_fill} on {bg}")
+            else:
+                out.append(" ", style=f"on {bg}")
+        return
+
+    def _px_color(ch: str) -> str:
+        if ch == "#":
+            return fill
+        if ch == "o":
+            return accent
+        return bg
+
+    for tc, bc in zip(top_row, bot_row):
+        c_top = _px_color(tc)
+        c_bot = _px_color(bc)
+        if c_top == c_bot:
+            if c_top == bg:
+                out.append(" ", style=f"on {bg}")
+            else:
+                out.append("█", style=f"{c_top} on {bg}")
+        elif c_top == bg:
+            out.append("▄", style=f"{c_bot} on {bg}")
+        elif c_bot == bg:
+            out.append("▀", style=f"{c_top} on {bg}")
+        else:
+            out.append("▀", style=f"{c_top} on {c_bot}")
+
+
 def render_board_text(
     fen: str,
     last_move_uci: str = "",
@@ -384,7 +670,7 @@ def render_board_text(
     cell_w: int = 3,
     cell_h: int = 1,
 ) -> Text:
-    """Render an 8x8 chessboard with scalable square sizes, coordinates, and smooth eval bar."""
+    """Render an 8x8 chessboard with scalable square sizes, big half-block sprites, and smooth eval bar."""
     try:
         board = chess.Board(fen) if fen else chess.Board()
     except ValueError:
@@ -405,6 +691,7 @@ def render_board_text(
     pad_left = (cell_w - 1) // 2
     pad_right = cell_w - 1 - pad_left
     blank_cell = " " * cell_w
+    sprite_set = PIECE_SPRITES.get((cell_w, cell_h))
 
     piece_map = ASCII_PIECES if ascii_mode else UNICODE_PIECES
     ranks = range(0, 8) if flipped else range(7, -1, -1)
@@ -442,11 +729,17 @@ def render_board_text(
                     else (BG_LIGHT if is_light else BG_DARK)
                 )
 
+                piece = board.piece_at(sq)
+                if piece is not None and sprite_set is not None:
+                    sprite = sprite_set.get(piece.symbol().upper())
+                    if sprite is not None:
+                        _append_sprite_row(out, sprite, sub_r, bg, piece.color == chess.WHITE, ascii_mode)
+                        continue
+
                 if sub_r != mid_row:
                     out.append(blank_cell, style=f"on {bg}")
                     continue
 
-                piece = board.piece_at(sq)
                 if piece is None:
                     if ascii_mode:
                         sym = f"{' ' * pad_left}.{' ' * pad_right}"
@@ -596,17 +889,21 @@ def render_worker_panel(
         cell_h=cell_h,
     )
 
-    # Telemetry block
+    # Telemetry block (compact 2-line layout in side-by-side mode so nothing clips on narrow sidebars)
     info = Text()
     eval_str = format_eval(eval_cp, eval_mate)
     eval_color = "bold bright_white" if (eval_mate > 0 or eval_cp > 40) else (
         "bold bright_red" if (eval_mate < 0 or eval_cp < -40) else "bold cyan"
     )
+    side_w = max(24, (panel_width - 4) - board_w - 2) if (side_by_side and panel_width) else 54
     info.append("Eval: ", style="dim")
     info.append(eval_str, style=eval_color)
     info.append("  Depth: ", style="dim")
     info.append(str(depth) if depth else "-", style="bold")
-    info.append("  NPS: ", style="dim")
+    if side_by_side and side_w < 44:
+        info.append("\nNPS: ", style="dim")
+    else:
+        info.append("  NPS: ", style="dim")
     info.append(format_nps(nps))
     info.append("  Ply: ", style="dim")
     info.append(str(ply), style="bold")
@@ -614,12 +911,14 @@ def render_worker_panel(
     if eco or op_name:
         info.append("\nOpening: ", style="dim")
         op_full = f"{eco} {op_name}".strip()
-        info.append(op_full[:52], style="italic cyan")
+        max_op = max(16, side_w - 9) if side_by_side else 52
+        info.append(op_full[:max_op], style="italic cyan")
 
     if pv and not compact:
-        pv_short = " ".join(pv.split()[:8])
+        pv_limit = 4 if (side_by_side and side_w < 34) else 8
+        pv_short = " ".join(pv.split()[:pv_limit])
         info.append("\nPV: ", style="dim")
-        info.append(pv_short, style="dim")
+        info.append(pv_short[: max(14, side_w - 4)] if side_by_side else pv_short, style="dim")
 
     if note:
         info.append(f"\nNote: {note}", style="yellow")
@@ -628,7 +927,7 @@ def render_worker_panel(
     board_stack = Group(top_bar, board_txt, bot_bar)
 
     if side_by_side:
-        side_rows = max(6, board_h - 6)
+        side_rows = max(6, board_h - 7)
         side_info = Group(
             info,
             Text(""),
@@ -637,7 +936,7 @@ def render_worker_panel(
         )
         grid = Table.grid(padding=(0, 2))
         grid.add_column()
-        grid.add_column()
+        grid.add_column(max_width=side_w)
         grid.add_row(board_stack, side_info)
         content: Any = Align.center(grid, vertical="middle") if panel_height else grid
     else:
