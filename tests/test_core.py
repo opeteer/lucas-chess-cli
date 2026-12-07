@@ -32,7 +32,7 @@ from lucas_cli.models.swiss import SwissModel
 from lucas_cli.models.tournament import TournamentModel, circle_round_robin_pairs
 from lucas_cli.paths import LucasPaths
 from lucas_cli.runner.clock import GameClock
-from lucas_cli.ui.board_render import render_board_text
+from lucas_cli.ui.board_render import choose_board_layout, render_board_text, render_worker_panel
 
 
 def _dummy_specs(n: int) -> list[EngineSpec]:
@@ -213,6 +213,30 @@ class TestCompatAndModels(unittest.TestCase):
         a = render_board_text("", last_move_uci="e2e4", ascii_mode=True).plain
         self.assertIn("♔", u)
         self.assertIn("K", a)
+
+        # Auto-scaling chooses larger square sizes on spacious panels and side-by-side when wide
+        self.assertEqual(choose_board_layout(40, 20)[:2], (3, 1))
+        self.assertEqual(choose_board_layout(68, 36)[:2], (7, 3))
+        self.assertEqual(choose_board_layout(103, 47), (9, 4, False))
+        self.assertEqual(choose_board_layout(130, 44), (9, 4, True))
+        # Large board renders expected height (8 * cell_h + 1 file row)
+        big = render_board_text("", cell_w=9, cell_h=4).plain.splitlines()
+        self.assertEqual(len(big), 33)
+        panel = render_worker_panel(
+            {
+                "worker_id": 1,
+                "status": "PLAYING",
+                "match_id": "m1",
+                "white_name": "WhiteBot",
+                "black_name": "BlackBot",
+                "fen": "",
+                "ply": 2,
+                "moves_san": ["e4", "e5"],
+            },
+            panel_width=103,
+            panel_height=47,
+        )
+        self.assertIsNotNone(panel)
 
     def test_installer_safe_extract_and_marker_check(self) -> None:
         import tarfile

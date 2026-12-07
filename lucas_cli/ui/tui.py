@@ -26,7 +26,7 @@ from ..models.tournament import TournamentModel
 from ..paths import LucasPaths
 from ..runner.ipc import IPCClient, IPCServer, spawn_detached_daemon
 from ..runner.orchestrator import TournamentOrchestrator
-from .board_render import render_worker_panel
+from .board_render import BOARD_SCALES, render_worker_panel
 from .replay import KeyReader, run_replay
 from .tables import (
     build_crosstable,
@@ -223,7 +223,7 @@ def _build_footer(toast: str, embedded: bool, confirm_stop: bool) -> Panel:
         f"[bold yellow]p[/]:Pause W#  [bold yellow]P[/]:Pause All  "
         f"[bold magenta]g[/]:Graceful Pause  [bold magenta]G[/]:Graceful Stop  "
         f"[bold red]x[/]:Stop Now  [bold cyan]f[/]:Flip  [bold cyan]a[/]:ASCII  "
-        f"[bold cyan]{q_label}[/]"
+        f"[bold cyan]z/+/- [/]:Zoom  [bold cyan]{q_label}[/]"
     )
     if confirm_stop:
         msg = "[bold red]Tekan 'x' sekali lagi dalam 3 detik untuk STOP PAKSA sekarang![/bold red]"
@@ -247,6 +247,8 @@ def _render_dashboard_layout(
     embedded: bool,
     confirm_stop: bool,
     console_width: int,
+    console_height: int = 30,
+    board_zoom: int = 0,
 ) -> Any:
     workers = snap.get("workers") or []
     selected_w = next((w for w in workers if w.get("worker_id") == selected_wid), None)
@@ -257,12 +259,33 @@ def _render_dashboard_layout(
 
     compact = console_width < 110
     header = _build_header(snap, cpu_pct, ram_pct, embedded)
-    board_panel = render_worker_panel(selected_w, flipped=flipped, ascii_mode=ascii_mode, compact=compact)
     right_panel = _build_right_panel(snap, tab, selected_wid, selected_game_pos, compact=compact)
     footer = _build_footer(toast, embedded, confirm_stop)
 
     if console_width < 94:
+        board_panel = render_worker_panel(
+            selected_w,
+            flipped=flipped,
+            ascii_mode=ascii_mode,
+            compact=compact,
+            panel_width=console_width,
+            panel_height=max(14, console_height - 14),
+            zoom=board_zoom,
+        )
         return Group(header, board_panel, right_panel, footer)
+
+    body_height = max(14, console_height - 8)
+    board_ratio, right_ratio = 6, 5
+    board_panel_w = max(44, (console_width * board_ratio) // (board_ratio + right_ratio))
+    board_panel = render_worker_panel(
+        selected_w,
+        flipped=flipped,
+        ascii_mode=ascii_mode,
+        compact=compact,
+        panel_width=board_panel_w,
+        panel_height=body_height,
+        zoom=board_zoom,
+    )
 
     layout = Layout()
     layout.split_column(
@@ -271,8 +294,8 @@ def _render_dashboard_layout(
         Layout(footer, name="footer", size=4),
     )
     layout["body"].split_row(
-        Layout(board_panel, name="board", minimum_size=44, ratio=5),
-        Layout(right_panel, name="right", ratio=6),
+        Layout(board_panel, name="board", minimum_size=44, ratio=board_ratio),
+        Layout(right_panel, name="right", ratio=right_ratio),
     )
     return layout
 
@@ -309,18 +332,35 @@ def run_live_board(
         return 1
 
     if once or not sys.stdin.isatty() or not sys.stdout.isatty():
-        con.print(render_worker_panel(chosen, flipped=flipped, ascii_mode=ascii_mode))
+        con.print(
+            render_worker_panel(
+                chosen,
+                flipped=flipped,
+                ascii_mode=ascii_mode,
+                panel_width=con.width,
+                panel_height=max(16, con.height - 2),
+            )
+        )
         return 0
 
     cur_wid = int(chosen.get("worker_id", worker_id))
+    board_zoom = 0
     toast = ""
     toast_until = 0.0
 
     def _render_box(w: dict[str, Any]) -> Group:
         hint = Text.from_markup(
-            "[dim]←/→:Ganti Worker  p:Pause/Resume W#  P:Pause/Resume All  f:Flip  a:ASCII  q:Keluar[/dim]"
+            "[dim]←/→:Ganti Worker  p:Pause/Resume W#  P:Pause/Resume All  z/+/-:Zoom  f:Flip  a:ASCII  q:Keluar[/dim]"
         )
-        items: list[Any] = [render_worker_panel(w, flipped=flipped, ascii_mode=ascii_mode), hint]
+        panel = render_worker_panel(
+            w,
+            flipped=flipped,
+            ascii_mode=ascii_mode,
+            panel_width=con.width,
+            panel_height=max(16, con.height - 2),
+            zoom=board_zoom,
+        )
+        items: list[Any] = [panel, hint]
         if toast and time.monotonic() < toast_until:
             items.append(Text(toast, style="bold yellow"))
         return Group(*items)
@@ -359,6 +399,21 @@ def run_live_board(
                 force_refresh = True
             elif key in ("a", "A"):
                 ascii_mode = not ascii_mode
+                force_refresh = True
+            elif key in ("z", "Z"):
+                board_zoom = (board_zoom + 1) % (len(BOARD_SCALES) + 1)
+                toast = f"Zoom papan: {'Auto' if board_zoom == 0 else f'Level {board_zoom}'}"
+                toast_until = now + 2.0
+                force_refresh = True
+            elif key in ("+", "="):
+                board_zoom = min(len(BOARD_SCALES), (board_zoom + 1) if board_zoom > 0 else len(BOARD_SCALES))
+                toast = f"Zoom papan: Level {board_zoom}"
+                toast_until = now + 2.0
+                force_refresh = True
+            elif key in ("-", "_"):
+                board_zoom = max(0, (board_zoom - 1) if board_zoom > 0 else len(BOARD_SCALES) - 1)
+                toast = f"Zoom papan: {'Auto' if board_zoom == 0 else f'Level {board_zoom}'}"
+                toast_until = now + 2.0
                 force_refresh = True
 
             if force_refresh or (now - last_poll) >= 0.25:
@@ -484,6 +539,7 @@ def run_live_dashboard(
     selected_wid = worker_id
     tab = 1
     selected_game_pos = 0
+    board_zoom = 0
     toast = ""
     toast_until = 0.0
     confirm_stop_until = 0.0
@@ -514,7 +570,7 @@ def run_live_dashboard(
         with KeyReader() as keys, Live(
             _render_dashboard_layout(
                 snap, selected_wid, tab, selected_game_pos, flipped, ascii_mode,
-                cpu_pct, ram_pct, toast, embedded, False, con.width,
+                cpu_pct, ram_pct, toast, embedded, False, con.width, con.height, board_zoom,
             ),
             console=con,
             auto_refresh=False,
@@ -609,6 +665,21 @@ def run_live_dashboard(
                 elif key in ("a", "A"):
                     ascii_mode = not ascii_mode
                     dirty = True
+                elif key in ("z", "Z"):
+                    board_zoom = (board_zoom + 1) % (len(BOARD_SCALES) + 1)
+                    toast = f"Zoom papan: {'Auto' if board_zoom == 0 else f'Level {board_zoom}'}"
+                    toast_until = now + 2.5
+                    dirty = True
+                elif key in ("+", "="):
+                    board_zoom = min(len(BOARD_SCALES), (board_zoom + 1) if board_zoom > 0 else len(BOARD_SCALES))
+                    toast = f"Zoom papan: Level {board_zoom}"
+                    toast_until = now + 2.5
+                    dirty = True
+                elif key in ("-", "_"):
+                    board_zoom = max(0, (board_zoom - 1) if board_zoom > 0 else len(BOARD_SCALES) - 1)
+                    toast = f"Zoom papan: {'Auto' if board_zoom == 0 else f'Level {board_zoom}'}"
+                    toast_until = now + 2.5
+                    dirty = True
 
                 if psutil is not None and (now - last_sys_poll) >= 1.5:
                     last_sys_poll = now
@@ -653,6 +724,8 @@ def run_live_dashboard(
                             embedded,
                             bool(confirm_stop_until),
                             con.width,
+                            con.height,
+                            board_zoom,
                         ),
                         refresh=True,
                     )

@@ -13,7 +13,7 @@ from rich.console import Console
 from rich.live import Live
 
 from ..compat.game_codec import GameRecord
-from .board_render import render_replay_panel
+from .board_render import BOARD_SCALES, render_replay_panel
 
 
 class KeyReader:
@@ -95,17 +95,37 @@ def run_replay(
     ply = total if start_ply is None else max(0, min(start_ply, total))
 
     if non_interactive or not sys.stdin.isatty() or not sys.stdout.isatty():
-        con.print(render_replay_panel(game, ply=ply, flipped=flipped, ascii_mode=ascii_mode))
+        con.print(
+            render_replay_panel(
+                game,
+                ply=ply,
+                flipped=flipped,
+                ascii_mode=ascii_mode,
+                panel_width=con.width,
+                panel_height=con.height,
+            )
+        )
         return
 
     if start_ply is None:
         ply = 0
 
     autoplay = False
+    board_zoom = 0
+    last_size = (con.width, con.height)
     last_step = time.monotonic()
 
     with KeyReader() as keys, Live(
-        render_replay_panel(game, ply=ply, flipped=flipped, ascii_mode=ascii_mode, autoplay=autoplay),
+        render_replay_panel(
+            game,
+            ply=ply,
+            flipped=flipped,
+            ascii_mode=ascii_mode,
+            autoplay=autoplay,
+            panel_width=con.width,
+            panel_height=con.height,
+            zoom=board_zoom,
+        ),
         console=con,
         auto_refresh=False,
         screen=True,
@@ -113,6 +133,10 @@ def run_replay(
         while True:
             key = keys.read_key(timeout=0.08)
             dirty = False
+            cur_size = (con.width, con.height)
+            if cur_size != last_size:
+                last_size = cur_size
+                dirty = True
             if key in ("q", "Q", "ESC", "CTRL_C"):
                 break
             elif key in ("RIGHT", "l", "n"):
@@ -143,6 +167,15 @@ def run_replay(
             elif key in ("a", "A"):
                 ascii_mode = not ascii_mode
                 dirty = True
+            elif key in ("z", "Z"):
+                board_zoom = (board_zoom + 1) % (len(BOARD_SCALES) + 1)
+                dirty = True
+            elif key in ("+", "="):
+                board_zoom = min(len(BOARD_SCALES), (board_zoom + 1) if board_zoom > 0 else len(BOARD_SCALES))
+                dirty = True
+            elif key in ("-", "_"):
+                board_zoom = max(0, (board_zoom - 1) if board_zoom > 0 else len(BOARD_SCALES) - 1)
+                dirty = True
 
             if autoplay and (time.monotonic() - last_step) >= 0.75:
                 last_step = time.monotonic()
@@ -156,7 +189,14 @@ def run_replay(
             if dirty:
                 live.update(
                     render_replay_panel(
-                        game, ply=ply, flipped=flipped, ascii_mode=ascii_mode, autoplay=autoplay
+                        game,
+                        ply=ply,
+                        flipped=flipped,
+                        ascii_mode=ascii_mode,
+                        autoplay=autoplay,
+                        panel_width=con.width,
+                        panel_height=con.height,
+                        zoom=board_zoom,
                     ),
                     refresh=True,
                 )
